@@ -77,7 +77,7 @@ External Git Repo (Light Modules)
 ### Core Images
 
 1. **light-module-updater** (`images/light-module-updater/`)
-   - node:24-alpine base, polls Git repository on interval (`POLL_INTERVAL`, default 30s)
+   - node:26-alpine base, polls Git repository on interval (`POLL_INTERVAL`, default 30s)
    - Mirrors modules into the shared volume, writing only files whose content changed
      (Magnolia watches the target via inotify and silently drops reloads once a
      directory exceeds Java's 512-event WatchKey cap)
