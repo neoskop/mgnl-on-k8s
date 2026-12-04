@@ -81,7 +81,7 @@ spec:
           volumeMounts:
             - name: webapps
               mountPath: /usr/local/tomcat/webapps
-        {{- if or .Values.magnoliaLightModuleUpdater.privateKey .Values.magnoliaLightModuleUpdater.externalSecret.enabled }}
+        {{- if include "mgnl.lightModuleUpdater.hasSshKeys" . }}
         - name: light-module-updater-ssh-key-init
           image: "{{ .Values.tmpInit.image.repository }}:{{ .Values.tmpInit.image.tag }}"
           imagePullPolicy: {{ .Values.tmpInit.image.pullPolicy }}
@@ -90,14 +90,12 @@ spec:
             [
               "sh",
               "-c",
-              "cat /tmp/ssh-key/id_rsa > /tmp/ssh-key-copy/id_rsa && echo >> /tmp/ssh-key-copy/id_rsa && chown 1001:1001 /tmp/ssh-key-copy/id_rsa && chmod 600 /tmp/ssh-key-copy/id_rsa",
+              {{ include "mgnl.lightModuleUpdater.sshKeyInitCommand" . | quote }},
             ]
           resources:
             {{- toYaml .Values.tmpInit.resources | nindent 12 }}
           volumeMounts:
-            - name: ssh-key
-              mountPath: /tmp/ssh-key
-              readOnly: true
+            {{- with include "mgnl.lightModuleUpdater.sshKeyInitMounts" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: ssh-key-copy
               mountPath: /tmp/ssh-key-copy
         {{- end }}
@@ -226,6 +224,12 @@ spec:
               subPath: id_rsa
               readOnly: true
             {{- end }}
+            {{- if include "mgnl.lightModuleUpdater.hasExtraSshKeys" . }}
+            - name: ssh-key-copy
+              mountPath: /home/node/.ssh/sources
+              subPath: sources
+              readOnly: true
+            {{- end }}
           env:
             - name: SOURCE_DIR
               value: {{ .Values.magnoliaLightModuleUpdater.sourceDir }}
@@ -237,6 +241,7 @@ spec:
               value: {{ .Values.magnoliaLightModuleUpdater.repoUrl }}
             - name: POLL_INTERVAL
               value: "{{ .Values.magnoliaLightModuleUpdater.pollInterval }}"
+            {{- with include "mgnl.lightModuleUpdater.extraSourcesEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
       imagePullSecrets: {{ include "mgnl.magnolia.pullSecrets" . }}
       volumes:
         {{- if .Values.jackrabbit.fileDatastore.enabled }}
@@ -252,7 +257,7 @@ spec:
             items:
               - key: tag
                 path: tag
-        {{- if or .Values.magnoliaLightModuleUpdater.privateKey .Values.magnoliaLightModuleUpdater.externalSecret.enabled }}
+        {{- if include "mgnl.lightModuleUpdater.hasSshKeys" . }}
         - name: ssh-key-copy
           emptyDir: {}
         {{- end }}
@@ -270,15 +275,7 @@ spec:
         - name: activation-keypair
           secret:
             secretName: {{ include "mgnl.name" . }}-activation-keypair
-        {{- if or .Values.magnoliaLightModuleUpdater.privateKey .Values.magnoliaLightModuleUpdater.externalSecret.enabled }}
-        - name: ssh-key
-          secret:
-            secretName: {{ include "mgnl.name" . }}-light-module-updater
-            defaultMode: 0400
-            items:
-              - key: private-key
-                path: id_rsa
-        {{- end }}
+        {{- with include "mgnl.lightModuleUpdater.sshKeyVolumes" . | trim }}{{ . | nindent 8 }}{{ end }}
       {{- $nodeSelector := include "mgnl.author.nodeSelector" . | fromYaml }}
       {{- if $nodeSelector }}
       nodeSelector:

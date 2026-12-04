@@ -9,6 +9,9 @@ import { sleep, retryForever, withRetry } from './retry.js';
 import { startHealthServer, setHealthy, setReady } from './health-server.js';
 
 let currentTag = null;
+// A source changed but the target hasn't caught up yet, e.g. because another
+// source had no usable checkout or the sync failed. Kept across poll cycles.
+let syncPending = false;
 
 async function readTagFromFile(tagFilePath) {
   try {
@@ -22,104 +25,149 @@ async function readTagFromFile(tagFilePath) {
   return null;
 }
 
-async function handleTagMode(git, config) {
-  const newTag = await readTagFromFile(config.tagFilePath);
-
-  if (!newTag) {
-    return;
-  }
-
-  if (newTag !== currentTag) {
-    if (currentTag === null) {
-      logger.info(`Tag was set to ${bold(newTag)}. Fetching and checking out tag`);
-    } else {
-      logger.info(`Tag was changed from ${bold(currentTag)} to ${bold(newTag)}. Fetching and checking out tag`);
-    }
-
-    const result = await withRetry(
-      async () => {
-        await git.checkoutTag(newTag);
-      },
-      { operationName: 'tag checkout' }
-    );
-
-    if (result.success) {
-      const sourceFullPath = join(config.repoDir, config.sourceDir);
-      await syncModules(sourceFullPath, config.targetDir);
-      currentTag = newTag;
-    }
-  }
+function sourceDirs(gits) {
+  return gits.map((git) => ({ name: git.name, dir: join(git.source.repoDir, git.source.sourceDir) }));
 }
 
-async function handleBranchMode(git, config) {
+/**
+ * Mirror all sources into the target. Skipped while any source lacks a usable
+ * checkout: its files would be missing from the union, and the sync would
+ * delete its modules.
+ */
+async function syncAll(gits, config) {
+  const unusable = [];
+  for (const git of gits) {
+    if (!(await git.isHealthy())) {
+      unusable.push(git.name);
+    }
+  }
+
+  if (unusable.length > 0) {
+    logger.warn(
+      `Skipping sync: ${unusable.map(bold).join(', ')} has no usable checkout, its modules stay as they are`
+    );
+    return false;
+  }
+
+  await syncModules(sourceDirs(gits), config.targetDir);
+  return true;
+}
+
+/** Returns whether the checkout of the main source moved to a new tag. */
+async function updateTag(git, config) {
+  const newTag = await readTagFromFile(config.tagFilePath);
+
+  if (!newTag || newTag === currentTag) {
+    return false;
+  }
+
+  if (currentTag === null) {
+    logger.info(`Tag was set to ${bold(newTag)}. Fetching and checking out tag`);
+  } else {
+    logger.info(`Tag was changed from ${bold(currentTag)} to ${bold(newTag)}. Fetching and checking out tag`);
+  }
+
+  const result = await withRetry(
+    async () => {
+      await git.checkoutTag(newTag);
+    },
+    { operationName: 'tag checkout' }
+  );
+
+  if (!result.success) {
+    return false;
+  }
+
+  currentTag = newTag;
+  return true;
+}
+
+/** Returns whether the checkout of the source changed. */
+async function updateBranch(git) {
   const fetchResult = await withRetry(
     async () => {
       await git.fetch();
     },
-    { operationName: 'fetch' }
+    { operationName: `fetch ${git.name}` }
   );
 
   if (!fetchResult.success) {
     if (await git.isHealthy()) {
-      logger.warn(`${bold('git fetch')} failed, keeping the existing checkout and retrying next cycle`);
-      return;
+      logger.warn(`${bold(`git fetch`)} of ${bold(git.name)} failed, keeping the existing checkout and retrying next cycle`);
+      return false;
     }
 
-    logger.warn(`${bold('git fetch')} failed and the local checkout is unusable ... will try to clone from scratch`);
-    await cloneFromScratch(git, config);
-    return;
+    logger.warn(`${bold('git fetch')} of ${bold(git.name)} failed and the local checkout is unusable ... will try to clone from scratch`);
+    return cloneFromScratch(git);
   }
 
   try {
-    const hasChanges = await git.hasRemoteChanges();
-
-    if (hasChanges) {
-      const pullResult = await withRetry(
-        async () => {
-          await git.pull();
-        },
-        { operationName: 'pull' }
-      );
-
-      if (pullResult.success) {
-        const sourceFullPath = join(config.repoDir, config.sourceDir);
-        await syncModules(sourceFullPath, config.targetDir);
-      } else {
-        logger.warn(`${bold(`git pull origin ${config.gitBranch}`)} failed ... will try to clone from scratch`);
-        await cloneFromScratch(git, config);
-      }
+    if (!(await git.hasRemoteChanges())) {
+      return false;
     }
+
+    const pullResult = await withRetry(
+      async () => {
+        await git.pull();
+      },
+      { operationName: `pull ${git.name}` }
+    );
+
+    if (pullResult.success) {
+      return true;
+    }
+
+    logger.warn(`${bold(`git pull origin ${git.source.branch}`)} of ${bold(git.name)} failed ... will try to clone from scratch`);
+    return cloneFromScratch(git);
   } catch (error) {
-    logger.warn(`Error checking for changes: ${error.message}`);
+    logger.warn(`Error checking ${git.name} for changes: ${error.message}`);
+    return false;
   }
 }
 
-async function cloneFromScratch(git, config) {
+async function cloneFromScratch(git) {
   try {
     await git.cloneFromScratch();
-    const sourceFullPath = join(config.repoDir, config.sourceDir);
-    await syncModules(sourceFullPath, config.targetDir);
+    return true;
   } catch (error) {
-    logger.error(`Clone from scratch failed: ${error.message}`);
+    logger.error(`Clone of ${git.name} from scratch failed: ${error.message}`);
+    return false;
   }
 }
 
-async function pollLoop(git, config) {
+async function pollCycle(gits, config) {
+  const [main, ...extras] = gits;
+
+  if (config.checkoutTag ? await updateTag(main, config) : await updateBranch(main)) {
+    syncPending = true;
+  }
+
+  for (const git of extras) {
+    if (await updateBranch(git)) {
+      syncPending = true;
+    }
+  }
+
+  if (syncPending && (await syncAll(gits, config))) {
+    syncPending = false;
+  }
+}
+
+async function pollLoop(gits, config) {
   if (config.checkoutTag) {
     logger.info(`Starting to check tag config file (${bold(config.tagFilePath)}) for changes...`);
   } else {
     logger.info('Starting to check repository for changes...');
+  }
+  if (gits.length > 1) {
+    logger.info(`Also following ${gits.slice(1).map((git) => bold(`${git.name} (${git.source.branch})`)).join(', ')}`);
   }
 
   let consecutiveFailures = 0;
 
   while (true) {
     try {
-      if (config.checkoutTag) {
-        await handleTagMode(git, config);
-      } else {
-        await handleBranchMode(git, config);
-      }
+      await pollCycle(gits, config);
       consecutiveFailures = 0;
       setHealthy(true);
     } catch (error) {
@@ -151,26 +199,30 @@ async function main() {
     }
   }
 
-  // Initialize Git manager
-  const git = new GitManager(config);
-  await git.initialize();
+  // One Git manager per source, main source first
+  const gits = config.sources.map((source) => new GitManager(source));
+  for (const git of gits) {
+    await git.initialize();
+  }
 
-  // Initial clone if not already cloned
-  if (!git.isCloned()) {
-    await retryForever(
-      async () => {
-        await git.clone();
-      },
-      { operationName: 'initial clone' }
-    );
+  // Initial clone if not already cloned. Every source has to be there before
+  // the first sync and readiness: a missing one would lose its modules.
+  for (const git of gits) {
+    if (!git.isCloned()) {
+      await retryForever(
+        async () => {
+          await git.clone();
+        },
+        { operationName: `initial clone of ${git.name}` }
+      );
+    }
   }
 
   // Initial sync
   logger.info('Copying modules initially');
-  const sourceFullPath = join(config.repoDir, config.sourceDir);
   await retryForever(
     async () => {
-      await syncModules(sourceFullPath, config.targetDir);
+      await syncModules(sourceDirs(gits), config.targetDir);
     },
     { operationName: 'initial sync' }
   );
@@ -184,15 +236,15 @@ async function main() {
     const tag = await readTagFromFile(config.tagFilePath);
     if (tag) {
       currentTag = tag;
-      await git.checkoutTag(tag);
-      await syncModules(sourceFullPath, config.targetDir);
+      await gits[0].checkoutTag(tag);
+      await syncAll(gits, config);
     } else {
       logger.warn(`${bold('CHECKOUT_TAG')} is true, yet no tag is specified`);
     }
   }
 
   // Start polling loop - runs forever
-  await pollLoop(git, config);
+  await pollLoop(gits, config);
 }
 
 // Entry point - NEVER exits

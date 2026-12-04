@@ -1,5 +1,5 @@
 import { readdir, rm, mkdir, copyFile, stat, readFile, access } from 'node:fs/promises';
-import { join, relative, dirname } from 'node:path';
+import { join, relative, dirname, sep } from 'node:path';
 import { logger, bold } from './logger.js';
 
 const EXCLUDE_DIRS = new Set(['.git', 'mtk']);
@@ -33,6 +33,43 @@ async function getAllFiles(dir, baseDir = dir) {
       }
     } else {
       files.push(relativePath);
+    }
+  }
+
+  return files;
+}
+
+/**
+ * Collect the files of all sources, keyed by their path below the target.
+ *
+ * A light module is a top-level entry of a source directory, and only one
+ * source may ship it. The first source that ships a module owns it, so the main
+ * source wins: the same module in a later source is skipped, and every sync
+ * reports the clash until one of the repositories renames it.
+ */
+async function collectSourceFiles(sources) {
+  const files = new Map();
+  const owners = new Map();
+
+  for (const { name, dir } of sources) {
+    const sourceFiles = await getAllFiles(dir);
+    const clashes = new Set();
+
+    for (const file of sourceFiles) {
+      const module = file.split(sep)[0];
+      const owner = owners.get(module) ?? name;
+
+      if (owner !== name) {
+        clashes.add(`${module} (owned by ${owner})`);
+        continue;
+      }
+
+      owners.set(module, name);
+      files.set(file, join(dir, file));
+    }
+
+    for (const clash of clashes) {
+      logger.error(`Skipping light module ${bold(clash)} from source ${bold(name)}: another source already ships it`);
     }
   }
 
@@ -90,11 +127,10 @@ async function isUpToDate(sourcePath, targetPath) {
   return sourceContent.equals(targetContent);
 }
 
-async function copyChangedFiles(sourceDir, targetDir, sourceFiles) {
+async function copyChangedFiles(sourceFiles, targetDir) {
   let copied = 0;
 
-  for (const file of sourceFiles) {
-    const sourcePath = join(sourceDir, file);
+  for (const [file, sourcePath] of sourceFiles) {
     const targetPath = join(targetDir, file);
 
     if (await isUpToDate(sourcePath, targetPath)) {
@@ -119,15 +155,19 @@ async function copyChangedFiles(sourceDir, targetDir, sourceFiles) {
  * act on, so the changed definition is silently never reloaded. Rewriting the
  * whole tree on every sync blew through that cap and lost the one change that
  * mattered.
+ *
+ * `sources` lists `{ name, dir }` in priority order, main source first. All of
+ * them share the target, so a file is deleted only when no source has it
+ * anymore; syncing them one by one would delete each other's modules.
  */
-export async function syncModules(sourceDir, targetDir) {
-  logger.info(`Syncing ${bold(sourceDir)} to ${bold(targetDir)}`);
+export async function syncModules(sources, targetDir) {
+  logger.info(`Syncing ${sources.map(({ dir }) => bold(dir)).join(', ')} to ${bold(targetDir)}`);
 
-  const sourceFiles = await getAllFiles(sourceDir);
-  const removed = await removeDeletedFiles(new Set(sourceFiles), targetDir);
-  const copied = await copyChangedFiles(sourceDir, targetDir, sourceFiles);
+  const sourceFiles = await collectSourceFiles(sources);
+  const removed = await removeDeletedFiles(sourceFiles, targetDir);
+  const copied = await copyChangedFiles(sourceFiles, targetDir);
 
   logger.info(
-    `Synced ${bold(`${copied} changed`)} and ${bold(`${removed} deleted`)} of ${bold(sourceFiles.length)} files`
+    `Synced ${bold(`${copied} changed`)} and ${bold(`${removed} deleted`)} of ${bold(sourceFiles.size)} files`
   );
 }

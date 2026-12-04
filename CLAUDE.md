@@ -82,7 +82,12 @@ External Git Repo (Light Modules)
      (Magnolia watches the target via inotify and silently drops reloads once a
      directory exceeds Java's 512-event WatchKey cap)
    - Supports SSH key authentication for private repos
-   - `npm test` in `images/light-module-updater/` runs the sync self-checks
+   - Optional extra sources (`magnoliaLightModuleUpdater.extraSources`, `EXTRA_SOURCES`):
+     further repositories, each on a branch and optionally with its own deploy key,
+     mirrored together with the main one so that no sync deletes another source's
+     modules. All sources must clone before the updater gets ready, and a sync is
+     skipped while any source lacks a usable checkout
+   - `npm test` in `images/light-module-updater/` runs the sync and config self-checks
 
 2. **runtime-env** (`images/runtime-env/`)
    - Multi-stage build: Maven compiles Java entrypoint -> Tomcat base
