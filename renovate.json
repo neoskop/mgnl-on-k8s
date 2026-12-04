@@ -9,5 +9,15 @@
     "de.neoskop.magnolia:magnolia-cloud-ce",
     "de.neoskop.magnolia:magnolia-cloud-dx",
     "info.magnolia.dx:magnolia-dx-core-parent"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "corepack in Dockerfiles, no longer shipped with the Node image since Node 25.",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["npm install -g corepack@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "corepack",
+      "datasourceTemplate": "npm"
+    }
   ]
 }
