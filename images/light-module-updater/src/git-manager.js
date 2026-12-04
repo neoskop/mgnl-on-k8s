@@ -1,21 +1,49 @@
 import { simpleGit } from 'simple-git';
 import { existsSync } from 'node:fs';
-import { rm, mkdir, readdir } from 'node:fs/promises';
+import { rm, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { logger, bold } from './logger.js';
 
+// Written into .git once a clone is checked out. `git clone --no-checkout`
+// already leaves a valid HEAD, so without it a clone whose checkout failed
+// (unknown branch, network error while fetching the blobs) would pass for a
+// usable one, and a sync would delete the modules of that source.
+const CHECKOUT_MARKER = 'light-module-updater-checked-out';
+
 export class GitManager {
-  constructor(config) {
-    this.config = config;
+  constructor(source) {
+    this.source = source;
+    this.name = source.name;
     this.git = null;
   }
 
-  async initialize() {
-    this.git = simpleGit({
-      baseDir: this.config.repoDir,
+  createClient() {
+    const { repoDir, sshKeyPath } = this.source;
+
+    if (!sshKeyPath) {
+      return simpleGit({ baseDir: repoDir, binary: 'git', maxConcurrentProcesses: 1 });
+    }
+
+    // A GitHub deploy key works for one repository only, so an extra source can
+    // bring its own. simple-git refuses GIT_SSH_COMMAND unless both of its
+    // guards allow it, and rejects a custom environment that carries editor or
+    // pager variables, so pass only what git over SSH needs.
+    return simpleGit({
+      baseDir: repoDir,
       binary: 'git',
       maxConcurrentProcesses: 1,
+      allowEnvironment: ['GIT_SSH_COMMAND'],
+      unsafe: { allowUnsafeSshCommand: true },
+    }).env({
+      HOME: process.env.HOME,
+      PATH: process.env.PATH,
+      GIT_SSH_COMMAND: `ssh -i ${sshKeyPath} -o IdentitiesOnly=yes`,
     });
+  }
+
+  async initialize() {
+    await mkdir(this.source.repoDir, { recursive: true });
+    this.git = this.createClient();
 
     await this.configureGitMemory();
 
@@ -60,42 +88,35 @@ export class GitManager {
   }
 
   async clone() {
-    const { gitRepoUrl, repoDir, sourceDir, gitBranch } = this.config;
+    const { name, repoUrl, repoDir, sourceDir, branch } = this.source;
 
-    logger.info(`Cloning ${bold(gitRepoUrl)} to ${bold(repoDir)}`);
+    logger.info(`Cloning ${bold(repoUrl)} (${name}) to ${bold(repoDir)}`);
 
     // Clean contents of repo directory (don't remove dir itself — it may be a mount point)
     const entries = await readdir(repoDir);
     await Promise.all(entries.map((e) => rm(join(repoDir, e), { recursive: true, force: true })));
 
     // Initialize git in the directory
-    this.git = simpleGit({
-      baseDir: repoDir,
-      binary: 'git',
-      maxConcurrentProcesses: 1,
-    });
+    this.git = this.createClient();
 
     // Sparse clone
-    await this.git.clone(gitRepoUrl, repoDir, [
+    await this.git.clone(repoUrl, repoDir, [
       '--filter=blob:none',
       '--no-checkout',
       '--sparse',
     ]);
 
     // Re-initialize git after clone
-    this.git = simpleGit({
-      baseDir: repoDir,
-      binary: 'git',
-      maxConcurrentProcesses: 1,
-    });
+    this.git = this.createClient();
 
     // Set sparse checkout path
     await this.git.raw(['sparse-checkout', 'add', sourceDir]);
 
     // Checkout branch
-    await this.git.checkout(gitBranch);
+    await this.git.checkout(branch);
+    await writeFile(this.checkoutMarkerPath(), '');
 
-    logger.info(`Repository cloned and checked out to branch ${bold(gitBranch)}`);
+    logger.info(`Repository ${name} cloned and checked out to branch ${bold(branch)}`);
   }
 
   async fetch() {
@@ -104,13 +125,13 @@ export class GitManager {
 
   async hasRemoteChanges() {
     const localRef = await this.git.revparse(['HEAD']);
-    const remoteRef = await this.git.revparse([`origin/${this.config.gitBranch}`]);
+    const remoteRef = await this.git.revparse([`origin/${this.source.branch}`]);
     return localRef.trim() !== remoteRef.trim();
   }
 
   async pull() {
-    logger.info('Pulling changes');
-    await this.git.pull('origin', this.config.gitBranch);
+    logger.info(`Pulling changes of ${this.name}`);
+    await this.git.pull('origin', this.source.branch);
   }
 
   async checkoutTag(tag) {
@@ -119,8 +140,13 @@ export class GitManager {
     await this.git.checkout(`tags/${tag}`);
   }
 
+  checkoutMarkerPath() {
+    return join(this.source.repoDir, '.git', CHECKOUT_MARKER);
+  }
+
+  /** Whether a clone got as far as checking out the branch. */
   isCloned() {
-    return existsSync(join(this.config.repoDir, '.git'));
+    return existsSync(this.checkoutMarkerPath());
   }
 
   /**

@@ -19,6 +19,23 @@ magnoliaLightModuleUpdater:
   branch: "master"
   sourceDir: "/"
   pollInterval: 30 # Seconds between `git fetch` runs against the light module repository
+  # Further repositories whose light modules land next to the ones above, keyed
+  # by a short name. They always follow a branch. Every source has to clone
+  # before the updater gets ready, and a module name that an earlier source
+  # already ships (main first, then by name) is skipped. Without a key of its
+  # own, a source uses the main key; a GitHub deploy key works for one repository only.
+  extraSources: {}
+  #   campaign:
+  #     repoUrl: ssh://git@ssh.github.com:443/example/campaign-light-modules.git
+  #     sourceDir: light-modules
+  #     branch: master
+  #     privateKey: "" # Pass this base64 encoded
+  #     externalSecret:
+  #       enabled: false
+  #       refreshInterval: 1h
+  #       remoteKey: ""
+  #       properties:
+  #         privateKey: "" # Backend field name; defaults to "private-key"
   image:
     repository: neoskop/mgnl-light-module-updater
     tag: 4.3.6
