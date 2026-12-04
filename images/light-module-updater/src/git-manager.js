@@ -1,8 +1,14 @@
 import { simpleGit } from 'simple-git';
 import { existsSync } from 'node:fs';
-import { rm, mkdir, readdir } from 'node:fs/promises';
+import { rm, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { logger, bold } from './logger.js';
+
+// Written into .git once a clone is checked out. `git clone --no-checkout`
+// already leaves a valid HEAD, so without it a clone whose checkout failed
+// (unknown branch, network error while fetching the blobs) would pass for a
+// usable one, and a sync would delete the modules of that source.
+const CHECKOUT_MARKER = 'light-module-updater-checked-out';
 
 export class GitManager {
   constructor(source) {
@@ -108,6 +114,7 @@ export class GitManager {
 
     // Checkout branch
     await this.git.checkout(branch);
+    await writeFile(this.checkoutMarkerPath(), '');
 
     logger.info(`Repository ${name} cloned and checked out to branch ${bold(branch)}`);
   }
@@ -133,8 +140,13 @@ export class GitManager {
     await this.git.checkout(`tags/${tag}`);
   }
 
+  checkoutMarkerPath() {
+    return join(this.source.repoDir, '.git', CHECKOUT_MARKER);
+  }
+
+  /** Whether a clone got as far as checking out the branch. */
   isCloned() {
-    return existsSync(join(this.source.repoDir, '.git'));
+    return existsSync(this.checkoutMarkerPath());
   }
 
   /**

@@ -84,6 +84,13 @@ async function updateTag(git, config) {
 
 /** Returns whether the checkout of the source changed. */
 async function updateBranch(git) {
+  // A failed clone leaves no usable checkout, and comparing its HEAD with the
+  // remote would never notice: clone again until it succeeds.
+  if (!(await git.isHealthy())) {
+    logger.warn(`${bold(git.name)} has no usable checkout ... will try to clone from scratch`);
+    return cloneFromScratch(git);
+  }
+
   const fetchResult = await withRetry(
     async () => {
       await git.fetch();
@@ -92,13 +99,8 @@ async function updateBranch(git) {
   );
 
   if (!fetchResult.success) {
-    if (await git.isHealthy()) {
-      logger.warn(`${bold(`git fetch`)} of ${bold(git.name)} failed, keeping the existing checkout and retrying next cycle`);
-      return false;
-    }
-
-    logger.warn(`${bold('git fetch')} of ${bold(git.name)} failed and the local checkout is unusable ... will try to clone from scratch`);
-    return cloneFromScratch(git);
+    logger.warn(`${bold(`git fetch`)} of ${bold(git.name)} failed, keeping the existing checkout and retrying next cycle`);
+    return false;
   }
 
   try {

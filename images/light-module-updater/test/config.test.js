@@ -48,6 +48,7 @@ test('rejects extra sources it cannot follow safely', () => {
     'not json',
     JSON.stringify({ name: 'campaign', ...source }),
     JSON.stringify([{ name: 'Campaign', ...source }]),
+    JSON.stringify([{ name: 'a'.repeat(33), ...source }]),
     JSON.stringify([{ name: 'main', ...source }]),
     JSON.stringify([{ name: 'campaign', ...source }, { name: 'campaign', ...source }]),
     JSON.stringify([{ name: 'campaign', repoUrl: source.repoUrl }]),

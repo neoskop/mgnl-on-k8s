@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { logger, bold } from './logger.js';
 
-const SOURCE_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+// Same rule as the chart, which also uses the name for volumes and Secrets.
+const SOURCE_NAME = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
 
 /**
  * Further repositories whose light modules land next to the main ones, as a
@@ -31,7 +32,7 @@ function parseExtraSources(raw, extraRepoBaseDir) {
     const { name, repoUrl, sourceDir, branch, sshKeyPath } = entry ?? {};
 
     if (typeof name !== 'string' || !SOURCE_NAME.test(name)) {
-      throw new Error(`${bold(`EXTRA_SOURCES[${index}].name`)} must be lowercase letters, digits and dashes`);
+      throw new Error(`${bold(`EXTRA_SOURCES[${index}].name`)} must be up to 32 lowercase letters, digits and dashes`);
     }
     if (name === 'main') {
       throw new Error(`${bold('EXTRA_SOURCES')} can't use the name ${bold('main')}, it is the main source`);

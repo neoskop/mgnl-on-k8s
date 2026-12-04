@@ -7,7 +7,8 @@ order, which is also the order in which they lose a module name clash.
 {{/*
 SSH keys of all sources as {"keys": [{volume, secret, file}]}. `file` is the
 path below the ssh-key-copy volume: the main key keeps id_rsa, the key of an
-extra source goes to sources/<name>/id_rsa.
+extra source goes to sources/<name>/id_rsa. The volumes of extra sources get a
+prefix of their own, so no source name can collide with ssh-key-copy.
 */}}
 {{- define "mgnl.lightModuleUpdater.sshKeys" -}}
 {{- $lmu := .Values.magnoliaLightModuleUpdater -}}
@@ -17,7 +18,7 @@ extra source goes to sources/<name>/id_rsa.
 {{- end -}}
 {{- range $name, $source := $lmu.extraSources -}}
 {{- if or $source.privateKey (dig "externalSecret" "enabled" false $source) -}}
-{{- $keys = append $keys (dict "volume" (printf "ssh-key-%s" $name) "secret" (printf "%s-light-module-updater-%s" (include "mgnl.name" $) $name) "file" (printf "sources/%s/id_rsa" $name)) -}}
+{{- $keys = append $keys (dict "volume" (printf "ssh-key-source-%s" $name) "secret" (printf "%s-light-module-updater-%s" (include "mgnl.name" $) $name) "file" (printf "sources/%s/id_rsa" $name)) -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml (dict "keys" $keys) -}}
