@@ -1,6 +1,6 @@
 FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
 
-RUN npm install -g corepack@0.36.0 && corepack enable pnpm
+RUN npm install -g corepack@0.37.0 && corepack enable pnpm
 
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
