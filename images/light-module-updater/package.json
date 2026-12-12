@@ -14,7 +14,7 @@
   "dependencies": {
     "fastify": "5.12.8",
     "p-retry": "9.0.0",
-    "simple-git": "4.2.1"
+    "simple-git": "4.3.0"
   },
   "author": "Neoskop",
   "license": "MIT",
