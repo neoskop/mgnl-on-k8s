@@ -12,7 +12,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "fastify": "5.12.8",
+    "fastify": "5.12.9",
     "p-retry": "9.0.0",
     "simple-git": "4.3.0"
   },
