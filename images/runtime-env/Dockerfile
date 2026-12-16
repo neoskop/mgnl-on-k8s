@@ -1,4 +1,4 @@
-FROM maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137 as java-entrypoint
+FROM maven:3.10.2-eclipse-temurin-25-alpine@sha256:1b03126974480152e8143be00fa25178d90d3fcfb30f1b8c2893f05c2ad95cf6 as java-entrypoint
 WORKDIR /root
 COPY entrypoint ./
 RUN mvn -T 1C package
