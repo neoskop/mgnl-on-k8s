@@ -1,0 +1,74 @@
+{{/*
+Additional hosts for author and public: one Ingress per entry of
+<instance>.extraIngresses, each with its own TLS secret. Entries inherit the
+shared magnolia.ingress annotations and labels, not those of the instance's
+main ingress, so every host can carry its own middleware chain.
+*/}}
+{{- $controller := include "mgnl.ingress.controller" . }}
+{{- $instances := list
+  (dict "values" .Values.magnoliaAuthor "key" "magnoliaAuthor" "service" (include "mgnl.author.name" .) "author" true)
+  (dict "values" .Values.magnoliaPublic "key" "magnoliaPublic" "service" (include "mgnl.public.name" .) "author" false) }}
+{{- range $instance := $instances }}
+{{- $seen := dict }}
+{{- range $index, $ingress := $instance.values.extraIngresses }}
+{{- $where := printf "%s.extraIngresses[%d]" $instance.key $index }}
+{{- $name := required (printf "%s.name is required" $where) $ingress.name }}
+{{- $hostname := required (printf "%s.hostname is required" $where) $ingress.hostname }}
+{{- if hasKey $seen $name }}
+{{- fail (printf "%s.name %q is used more than once" $where $name) }}
+{{- end }}
+{{- $_ := set $seen $name true }}
+{{- $fullName := printf "%s-%s" $instance.service $name }}
+{{- if gt (len $fullName) 59 }}
+{{- fail (printf "%s: ingress name %q is too long, shorten the name" $where $fullName) }}
+{{- end }}
+{{- $labels := merge (deepCopy ($ingress.labels | default dict)) ($.Values.magnolia.ingress.labels | default dict) }}
+{{- $annotations := merge (deepCopy ($ingress.annotations | default dict)) ($.Values.magnolia.ingress.annotations | default dict) }}
+{{- if eq $controller "traefik" }}
+{{- $annotations = merge $annotations (dict "traefik.ingress.kubernetes.io/router.entrypoints" "web,websecure") }}
+{{- if $instance.author }}
+{{- /* Same upload limit as the main author ingress. */}}
+{{- $middlewares := get $annotations "traefik.ingress.kubernetes.io/router.middlewares" | default "" }}
+{{- $buffering := printf "%s-%s-buffering@kubernetescrd" $.Release.Namespace (include "mgnl.name" $) }}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.entrypoints" "web,websecure" }}
+{{- $_ := set $annotations "traefik.ingress.kubernetes.io/router.middlewares" (ternary (printf "%s,%s" $middlewares $buffering) $buffering (ne $middlewares "")) }}
+{{- end }}
+{{- else if and $.Values.ipWhitelist (eq $controller "nginx") }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/whitelist-source-range" (join "," $.Values.ipWhitelist) }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- with $labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- include "mgnl.labels" $ | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- $className := include "mgnl.ingressClassName" (dict "instance" $ingress.className "ctx" $) }}
+  {{- if $className }}
+  ingressClassName: {{ $className }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ $hostname | quote }}
+      secretName: {{ $fullName }}-tls
+  rules:
+    - host: {{ $hostname | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: {{ $instance.service }}
+                port:
+                  name: http
+{{- end }}
+{{- end }}
