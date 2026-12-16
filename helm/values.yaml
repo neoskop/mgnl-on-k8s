@@ -301,6 +301,19 @@ magnoliaPublic:
       key: ""
     annotations: {}
     labels: {}
+  # Additional hosts for this instance. Each entry renders its own Ingress
+  # (<instance name>-<name>) with its own TLS secret (<instance name>-<name>-tls),
+  # which cert-manager or an existing secret has to provide. Entries inherit the
+  # shared magnolia.ingress annotations and labels, but not those of the ingress
+  # above. Controller built-ins (Traefik entrypoints, upload buffering on author,
+  # nginx IP whitelist) are added as on the main ingress. Rendered independently
+  # of ingress.enabled.
+  extraIngresses: []
+  # - name: example
+  #   hostname: magnolia-public.example.com
+  #   className: "" # Override the shared ingressClassName (empty = use shared).
+  #   annotations: {}
+  #   labels: {}
   nodeSelector: {}
   tolerations: []
   affinity:
@@ -358,6 +371,19 @@ magnoliaAuthor:
       key: ""
     annotations: {}
     labels: {}
+  # Additional hosts for this instance. Each entry renders its own Ingress
+  # (<instance name>-<name>) with its own TLS secret (<instance name>-<name>-tls),
+  # which cert-manager or an existing secret has to provide. Entries inherit the
+  # shared magnolia.ingress annotations and labels, but not those of the ingress
+  # above. Controller built-ins (Traefik entrypoints, upload buffering on author,
+  # nginx IP whitelist) are added as on the main ingress. Rendered independently
+  # of ingress.enabled.
+  extraIngresses: []
+  # - name: example
+  #   hostname: magnolia-author.example.com
+  #   className: "" # Override the shared ingressClassName (empty = use shared).
+  #   annotations: {}
+  #   labels: {}
   previewRedirect:
     enabled: false
     authorPrefix: author
