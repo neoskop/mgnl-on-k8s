@@ -13,7 +13,7 @@
   <name>Magnolia Cloud CE Webapp</name>
   <packaging>war</packaging>
   <properties>
-    <mysql-connector-java.version>8.0.33</mysql-connector-java.version>
+    <mysql-connector-j.version>26.10.0</mysql-connector-j.version>
     <neoskop-magnolia-backup.version>0.4.0</neoskop-magnolia-backup.version>
   </properties>
   <dependencies>
@@ -60,9 +60,9 @@
       <artifactId>magnolia-site-app</artifactId>
     </dependency>
     <dependency>
-      <groupId>mysql</groupId>
-      <artifactId>mysql-connector-java</artifactId>
-      <version>${mysql-connector-java.version}</version>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <version>${mysql-connector-j.version}</version>
     </dependency>
     <dependency>
       <groupId>com.github.neoskop</groupId>
