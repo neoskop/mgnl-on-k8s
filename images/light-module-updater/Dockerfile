@@ -16,7 +16,11 @@ ARG GIT_HOSTS="bitbucket.org github.com"
 # on host *and* port, so the 443 endpoints need their own entries.
 ARG GIT_HOSTS_443="ssh.github.com altssh.bitbucket.org"
 
-RUN apk add --no-cache git openssh-client tini && \
+# npm is only needed in the builder; its bundled packages (tar) show up in every image scan.
+# apk upgrade picks up Alpine fixes that the pinned base image does not have yet.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache git openssh-client tini && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     addgroup -g 1001 -S mgnl && \
     adduser -u 1001 -S -D -h /home/node -G mgnl mgnl && \
     mkdir -p /home/node/repo /home/node/.ssh /home/tomcat/light-modules && \
