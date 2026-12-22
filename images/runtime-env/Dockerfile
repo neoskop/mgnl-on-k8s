@@ -6,13 +6,16 @@ RUN mvn -T 1C package
 FROM tomcat:11.0.30-jdk25-temurin-noble@sha256:a1beb986d19b8cddb5dc2c0756b86a6a55e78ad194af0cd1bf6b96850484855f
 LABEL maintainer="Neoskop DevOps <devops@neoskop.de>"
 
-# Ensure probe dependencies exist across Debian/Ubuntu and Alpine-based variants.
+# Ensure probe dependencies exist across Debian/Ubuntu and Alpine-based variants, and pick up
+# OS fixes that the pinned base image does not have yet.
 RUN set -eux; \
     if command -v apt-get >/dev/null 2>&1; then \
       apt-get update; \
+      apt-get upgrade -y --no-install-recommends; \
       apt-get install -y --no-install-recommends curl; \
       rm -rf /var/lib/apt/lists/*; \
     elif command -v apk >/dev/null 2>&1; then \
+      apk upgrade --no-cache; \
       apk add --no-cache curl; \
     else \
       echo "No supported package manager found to install curl" >&2; \
