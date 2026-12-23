@@ -38,7 +38,7 @@ magnoliaLightModuleUpdater:
   #         privateKey: "" # Backend field name; defaults to "private-key"
   image:
     repository: neoskop/mgnl-light-module-updater
-    tag: 4.5.2
+    tag: 4.5.2@sha256:6f9d3fd7ff6f1b6aab2c550dfd62d6f8437eeaf994a1280c946f7d848197bc19
     pullPolicy: Always
     pullSecret: {}
     existingPullSecret: "" # Name of existing pull secret in namespace
@@ -80,7 +80,7 @@ magnoliaRuntime:
   extraJavaOpts: "-Djdk.nio.file.WatchService.maxEventsPerPoll=8192"
   image:
     repository: neoskop/mgnl-runtime-env
-    tag: 4.5.2
+    tag: 4.5.2@sha256:493e938a37d4bbb26c09b5523898eea91cf34db76c4da4c2c26104e5f97dd16b
     pullPolicy: IfNotPresent
     pullSecret: {}
     existingPullSecret: "" # Name of existing pull secret in namespace
