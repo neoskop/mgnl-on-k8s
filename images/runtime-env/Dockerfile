@@ -3,7 +3,7 @@ WORKDIR /root
 COPY entrypoint ./
 RUN mvn -T 1C package
 
-FROM tomcat:11.0.30-jdk25-temurin-noble@sha256:a1beb986d19b8cddb5dc2c0756b86a6a55e78ad194af0cd1bf6b96850484855f
+FROM tomcat:11.0.30-jdk25-temurin-noble@sha256:d72027fdf831f9c0544c3cbab762ba00f7a40db6eb06902667e4760ec9d22ff1
 LABEL maintainer="Neoskop DevOps <devops@neoskop.de>"
 
 # Ensure probe dependencies exist across Debian/Ubuntu and Alpine-based variants, and pick up
