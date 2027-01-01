@@ -93,7 +93,7 @@ magnoliaRuntime:
 magnoliaWebapp:
   image:
     repository: neoskop/mgnl-webapp-ce
-    tag: 6.4.12@sha256:8fa72f91804b2dcf3a19ca7945ecf4adc91a1718fce9ea97aff6d6121cac31f0
+    tag: 6.4.13@sha256:72abe211f739cbde61d137370fe2e63428d45cd7d970059fc7ce9136de6233d6
     pullPolicy: IfNotPresent
     pullSecret: {}
     existingPullSecret: "" # Name of existing pull secret in namespace
